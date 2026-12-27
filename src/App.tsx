@@ -1401,6 +1401,17 @@ export default function App() {
                     </span>
                   </button>
 
+                  <p className="text-center text-xs text-stone-500">
+                    <a
+                      href="https://saras-terms.netlify.app"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-medium text-rose-900 underline underline-offset-2 hover:text-rose-700"
+                    >
+                      Review SARAS terms and conditions
+                    </a>
+                  </p>
+
                   <div className="relative flex items-center py-0.5">
                     <div className="grow border-t border-stone-200" />
                     <span className="mx-3 shrink-0 text-xs text-stone-400">
