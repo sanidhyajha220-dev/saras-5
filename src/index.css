@@ -7,11 +7,21 @@
     --font-mono: 'JetBrains Mono', monospace;
   }
 
+  * {
+    box-sizing: border-box;
+  }
+
+  html {
+    overflow-x: hidden;
+  }
+
   body {
     font-family: var(--font-sans);
     background-color: #FAF8F5;
     color: #1C1917;
     -webkit-font-smoothing: antialiased;
+    min-width: 320px;
+    overflow-x: hidden;
   }
 
   h1, h2, h3, .font-serif {
@@ -22,5 +32,119 @@
   .font-mono {
     font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
+  }
+}
+
+img,
+video {
+  max-width: 100%;
+}
+
+@media (max-width: 639px) {
+  body {
+    font-size: 15px;
+    min-width: 320px;
+  }
+
+  header {
+    gap: 0.5rem !important;
+  }
+
+  main {
+    min-width: 0;
+  }
+
+  button,
+  [role="button"] {
+    min-height: 44px;
+  }
+
+  input,
+  select,
+  textarea {
+    min-height: 44px;
+    font-size: 16px;
+  }
+
+  [role="dialog"] {
+    align-items: flex-end;
+    padding: 0.5rem !important;
+  }
+
+  [role="dialog"] > div {
+    max-height: calc(100dvh - 1rem);
+    width: 100% !important;
+    max-width: 100% !important;
+    overflow-y: auto;
+    border-radius: 1rem 1rem 0.75rem 0.75rem !important;
+  }
+
+  [role="dialog"] [class*="px-6"] {
+    padding-left: 1rem;
+    padding-right: 1rem;
+  }
+
+  [role="dialog"] [class*="p-6"],
+  [role="dialog"] [class*="p-8"] {
+    padding: 1rem;
+  }
+
+  input,
+  select,
+  button {
+    max-width: 100%;
+  }
+
+  #top {
+    padding-left: 0.75rem;
+    padding-right: 0.75rem;
+  }
+
+  footer {
+    padding-left: 0.75rem;
+    padding-right: 0.75rem;
+  }
+
+  .saras-splash {
+    padding: 1rem 1rem 0.75rem;
+  }
+
+  .saras-splash [class*="h-52"][class*="w-52"] {
+    height: 9.5rem;
+    width: 9.5rem;
+  }
+
+  .saras-splash h1 {
+    font-size: 2.25rem;
+  }
+
+  .saras-splash [class*="text-base"][class*="sm:text-lg"] {
+    font-size: 0.875rem;
+  }
+
+  .saras-splash [class*="top-28"][class*="-left-28"],
+  .saras-splash [class*="-right-28"][class*="-bottom-28"] {
+    height: 14rem;
+    width: 14rem;
+  }
+
+  .camera-modal-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 380px) {
+  .saras-splash [class*="text-xs"][class*="tracking-wider"] {
+    max-width: 18rem;
+    text-align: center;
+  }
+
+  .saras-splash [class*="h-52"][class*="w-52"] {
+    height: 8.25rem;
+    width: 8.25rem;
+  }
+
+  .saras-splash h1 {
+    font-size: 2rem;
   }
 }

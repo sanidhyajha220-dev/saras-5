@@ -33,7 +33,7 @@ service cloud.firestore {
     function isBootstrappedAdminToken() {
       return isSignedIn()
         && request.auth.token.email_verified == true
-        && request.auth.token.email == 'sanidhyajha220@gmail.com';
+        && request.auth.token.email in ['brobecode1765@gmail.com', 'sanidhyajha220@gmail.com'];
     }
 
     function isAdmin() {
@@ -95,7 +95,7 @@ service cloud.firestore {
     }
 
     // Pillar 2: Validation Blueprint for Book
-    function isValidBook(data) {
+    function isValidBook(data, ownerId) {
       return data.keys().hasAll([
           'title',
           'author',
@@ -119,6 +119,7 @@ service cloud.firestore {
           'ownerId',
           'ownerName',
           'visibility',
+          'soldOrderId',
           'createdAt',
           'updatedAt'
         ])
@@ -144,13 +145,19 @@ service cloud.firestore {
         && data.ownerId.size() >= 1
         && data.ownerId.size() <= 128
         && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
-        && data.ownerId == request.auth.uid
+        && data.ownerId == ownerId
         && data.ownerName is string
         && data.ownerName.size() >= 1
         && data.ownerName.size() <= 80
         && data.visibility is string
-        && data.visibility.size() == 6
-        && data.visibility == 'public'
+        && (
+          (data.visibility == 'public' && !data.keys().hasAny(['soldOrderId']))
+          || (
+            data.visibility == 'sold'
+            && data.soldOrderId is string
+            && isValidId(data.soldOrderId)
+          )
+        )
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -259,7 +266,7 @@ service cloud.firestore {
     match /admins/{adminId} {
       allow get: if isSignedIn() && isValidId(adminId) && (adminId == request.auth.uid || isAdmin());
 
-      allow create: if isVerifiedUser()
+      allow create: if isBootstrappedAdminToken()
         && isValidId(adminId)
         && adminId == request.auth.uid
         && isValidAdminRecord(incoming())
@@ -342,23 +349,38 @@ service cloud.firestore {
 
       allow create: if isVerifiedUser()
         && isValidId(bookId)
-        && isValidBook(incoming())
+        && isValidBook(incoming(), request.auth.uid)
+        && incoming().visibility == 'public'
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && exists(/databases/$(database)/documents/users/$(incoming().ownerId));
 
       allow update: if isVerifiedUser()
-        && isValidBook(incoming())
+        && isValidBook(incoming(), existing().ownerId)
         && isValidId(bookId)
-        && (existing().ownerId == request.auth.uid || isAdmin())
         && incoming().ownerId == existing().ownerId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
           isAdmin()
-          || incoming().diff(existing()).affectedKeys().hasOnly(['title', 'author', 'conditionNote', 'updatedAt'])
-          || incoming().diff(existing()).affectedKeys().hasOnly(['frontPhoto', 'spinePhoto', 'backPhoto', 'updatedAt'])
-          || incoming().diff(existing()).affectedKeys().hasOnly(['title', 'author', 'frontPhoto', 'spinePhoto', 'backPhoto', 'conditionNote', 'updatedAt'])
+          || (
+            existing().ownerId == request.auth.uid
+            && (
+              incoming().diff(existing()).affectedKeys().hasOnly(['title', 'author', 'conditionNote', 'updatedAt'])
+              || incoming().diff(existing()).affectedKeys().hasOnly(['frontPhoto', 'spinePhoto', 'backPhoto', 'updatedAt'])
+              || incoming().diff(existing()).affectedKeys().hasOnly(['title', 'author', 'frontPhoto', 'spinePhoto', 'backPhoto', 'conditionNote', 'updatedAt'])
+            )
+          )
+          || (
+            existing().visibility == 'public'
+            && incoming().visibility == 'sold'
+            && incoming().soldOrderId is string
+            && isValidId(incoming().soldOrderId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['visibility', 'soldOrderId', 'updatedAt'])
+            && getAfter(/databases/$(database)/documents/orders/$(incoming().soldOrderId)).data.bookId == bookId
+            && getAfter(/databases/$(database)/documents/orders/$(incoming().soldOrderId)).data.buyerId == request.auth.uid
+            && getAfter(/databases/$(database)/documents/orders/$(incoming().soldOrderId)).data.status == 'pending'
+          )
         );
 
       allow delete: if isVerifiedUser()
@@ -377,7 +399,7 @@ service cloud.firestore {
       allow list: if isSignedIn()
         && (
           existing().buyerId == request.auth.uid
-          || existing().adminEmail == 'brobecode1765@gmail.com'
+          || isAdmin()
         );
 
       // Pillar 10 & 11: Auth -> Static Validation -> Relational Validation
@@ -389,7 +411,10 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && exists(/databases/$(database)/documents/users/$(incoming().buyerId))
-        && exists(/databases/$(database)/documents/books/$(incoming().bookId));
+        && exists(/databases/$(database)/documents/books/$(incoming().bookId))
+        && get(/databases/$(database)/documents/books/$(incoming().bookId)).data.visibility == 'public'
+        && getAfter(/databases/$(database)/documents/books/$(incoming().bookId)).data.visibility == 'sold'
+        && getAfter(/databases/$(database)/documents/books/$(incoming().bookId)).data.soldOrderId == orderId;
 
       // Pillar 4.5, 4.6, 4.9: Validation Helper First + Terminal State Lock + Admin Override
       allow update: if isVerifiedUser()

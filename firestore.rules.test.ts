@@ -25,6 +25,7 @@ export interface BookPayload {
   ownerId?: unknown;
   ownerName?: unknown;
   visibility?: unknown;
+  soldOrderId?: unknown;
   createdAt?: unknown;
   updatedAt?: unknown;
   [key: string]: unknown;
@@ -38,7 +39,8 @@ export function isValidId(id: unknown): boolean {
 
 export function isValidBook(
   data: BookPayload,
-  ctx: SimulatedContext
+  ctx: SimulatedContext,
+  expectedOwnerId?: string
 ): boolean {
   if (!ctx.auth) return false;
   const requiredKeys = [
@@ -55,8 +57,9 @@ export function isValidBook(
     'updatedAt',
   ];
   const keys = Object.keys(data);
-  if (keys.length !== requiredKeys.length) return false;
+  if (keys.length < requiredKeys.length || keys.length > requiredKeys.length + 1) return false;
   if (!requiredKeys.every((k) => keys.includes(k))) return false;
+  if (keys.includes('soldOrderId') && data.visibility !== 'sold') return false;
 
   return (
     typeof data.title === 'string' &&
@@ -81,13 +84,12 @@ export function isValidBook(
     data.ownerId.length >= 1 &&
     data.ownerId.length <= 128 &&
     ID_REGEX.test(data.ownerId) &&
-    data.ownerId === ctx.auth.uid &&
+    data.ownerId === (expectedOwnerId ?? ctx.auth.uid) &&
     typeof data.ownerName === 'string' &&
     data.ownerName.length >= 1 &&
     data.ownerName.length <= 80 &&
-    typeof data.visibility === 'string' &&
-    data.visibility.length === 6 &&
-    data.visibility === 'public' &&
+    (data.visibility === 'public' ||
+      (data.visibility === 'sold' && isValidId(data.soldOrderId))) &&
     typeof data.createdAt === 'number' &&
     typeof data.updatedAt === 'number'
   );

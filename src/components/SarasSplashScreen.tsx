@@ -41,7 +41,7 @@ export const SarasSplashScreen: React.FC<SarasSplashScreenProps> = ({ onFinish }
 
   return (
     <div
-      className={`fixed inset-0 z-50 flex min-h-screen w-full flex-col items-center justify-between overflow-hidden bg-gradient-to-br from-[#260736] via-[#3E1057] to-[#1A0426] px-6 py-10 text-white transition-opacity duration-300 ${
+      className={`saras-splash fixed inset-0 z-50 flex min-h-[100dvh] w-full flex-col items-center justify-between overflow-hidden bg-gradient-to-br from-[#260736] via-[#3E1057] to-[#1A0426] px-6 py-10 text-white transition-opacity duration-300 ${
         isExiting ? 'opacity-0' : 'opacity-100'
       }`}
     >

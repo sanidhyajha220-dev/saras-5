@@ -12,7 +12,8 @@ export interface BookRecord {
   conditionNote?: string;
   ownerId: string;
   ownerName: string;
-  visibility: 'public';
+  visibility: 'public' | 'sold';
+  soldOrderId?: string;
   createdAt?: { seconds: number; nanoseconds: number } | null;
   updatedAt?: { seconds: number; nanoseconds: number } | null;
 }

@@ -19,10 +19,13 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocFromServer,
+  getDocs,
   onSnapshot,
   query,
   serverTimestamp,
   setDoc,
+  writeBatch,
   where,
 } from 'firebase/firestore';
 import {
@@ -373,7 +376,8 @@ export default function App() {
             conditionNote: String(data.conditionNote || ''),
             ownerId: String(data.ownerId || ''),
             ownerName: String(data.ownerName || 'Contributor'),
-            visibility: 'public',
+            visibility: data.visibility === 'sold' ? 'sold' : 'public',
+            soldOrderId: typeof data.soldOrderId === 'string' ? data.soldOrderId : undefined,
             createdAt: data.createdAt || null,
             updatedAt: data.updatedAt || null,
           };
@@ -385,7 +389,7 @@ export default function App() {
           return timeB - timeA;
         });
 
-        setBooks(fetched);
+        setBooks(fetched.filter((book) => book.visibility === 'public'));
         setIsLoadingBooks(false);
       },
       (error) => {
@@ -480,13 +484,9 @@ export default function App() {
       if (isCancelled) return;
 
       const ordersRef = collection(db, 'orders');
-      const adminOrdersQuery = query(
-        ordersRef,
-        where('adminEmail', '==', BLUEPRINT_LIMITS.ADMIN_EMAIL)
-      );
 
       unsubscribeSnapshot = onSnapshot(
-        adminOrdersQuery,
+        ordersRef,
         (snapshot) => {
           const list: BookOrderRecord[] = snapshot.docs.map((docSnap) => {
             const d = docSnap.data();
@@ -783,6 +783,33 @@ export default function App() {
       throw new Error('Please sign in with a verified Google account to place an order.');
     }
 
+    const bookId = orderInput.bookId.trim().slice(0, BLUEPRINT_LIMITS.UID_MAX_LENGTH);
+    const buyerOrdersQuery = query(
+      collection(db, 'orders'),
+      where('buyerId', '==', user.uid),
+      where('bookId', '==', bookId)
+    );
+    let existingOrders;
+    try {
+      existingOrders = await getDocs(buyerOrdersQuery);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.LIST, 'orders');
+    }
+    if (!existingOrders.empty) {
+      return existingOrders.docs[0].id;
+    }
+
+    const bookRef = doc(db, 'books', bookId);
+    let bookSnapshot;
+    try {
+      bookSnapshot = await getDocFromServer(bookRef);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.GET, `books/${bookId}`);
+    }
+    if (!bookSnapshot.exists() || bookSnapshot.data().visibility !== 'public') {
+      throw new Error('This book is no longer available. Refresh the catalog and try another book.');
+    }
+
     await ensureUserProfileInFirestore(
       user,
       orderInput.customerName,
@@ -791,7 +818,7 @@ export default function App() {
 
     const newOrderRef = doc(collection(db, 'orders'));
     const payload = {
-      bookId: orderInput.bookId.trim().slice(0, BLUEPRINT_LIMITS.UID_MAX_LENGTH),
+      bookId,
       bookTitle: orderInput.bookTitle.trim().slice(0, BLUEPRINT_LIMITS.BOOK_TITLE_MAX),
       bookAuthor: orderInput.bookAuthor.trim().slice(0, BLUEPRINT_LIMITS.BOOK_AUTHOR_MAX),
       sellerName: orderInput.sellerName.trim().slice(0, BLUEPRINT_LIMITS.DISPLAY_NAME_MAX),
@@ -819,7 +846,14 @@ export default function App() {
     };
 
     try {
-      await setDoc(newOrderRef, payload);
+      const batch = writeBatch(db);
+      batch.set(newOrderRef, payload);
+      batch.update(bookRef, {
+        visibility: 'sold',
+        soldOrderId: newOrderRef.id,
+        updatedAt: serverTimestamp(),
+      });
+      await batch.commit();
       return newOrderRef.id;
     } catch (error) {
       handleFirestoreError(error, OperationType.CREATE, `orders/${newOrderRef.id}`);
@@ -1004,7 +1038,7 @@ export default function App() {
   return (
     <div className="min-h-screen flex flex-col bg-gradient-to-b from-[#FAF5FF] via-[#FFFDF7] to-[#F3E8FF]/60 text-stone-900">
       {/* Top Bar Contract: Strictly 1 row, 3 zones separated by gap-8 */}
-      <header className="sticky top-0 z-30 flex items-center justify-between gap-8 border-b-2 border-amber-400/70 bg-gradient-to-r from-[#2A083B] via-[#3E1057] to-[#2A083B] px-6 py-3.5 text-white shadow-md">
+      <header className="sticky top-0 z-30 flex items-center justify-between gap-3 border-b-2 border-amber-400/70 bg-gradient-to-r from-[#2A083B] via-[#3E1057] to-[#2A083B] px-3 py-2.5 text-white shadow-md sm:gap-8 sm:px-6 sm:py-3.5">
         {/* Zone 1: Brand Emblem + SARAS Wordmark */}
         <a
           href="#top"
@@ -1012,7 +1046,7 @@ export default function App() {
             e.preventDefault();
             if (user) setActiveOption('browse');
           }}
-          className="flex items-center gap-3 whitespace-nowrap shrink-0 group"
+          className="flex min-w-0 items-center gap-2 whitespace-nowrap shrink-0 group sm:gap-3"
         >
           {!logoImgBroken ? (
             <img
@@ -1020,18 +1054,18 @@ export default function App() {
               alt="SARAS Logo"
               referrerPolicy="no-referrer"
               onError={() => setLogoImgBroken(true)}
-              className="h-11 w-11 rounded-full border-2 border-amber-400 object-cover shadow-sm transition-transform group-hover:scale-105"
+              className="h-9 w-9 rounded-full border-2 border-amber-400 object-cover shadow-sm transition-transform group-hover:scale-105 sm:h-11 sm:w-11"
             />
           ) : (
-            <div className="flex h-11 w-11 items-center justify-center rounded-full border-2 border-amber-400 bg-[#380E4E] font-serif text-sm font-bold text-amber-300">
+            <div className="flex h-9 w-9 items-center justify-center rounded-full border-2 border-amber-400 bg-[#380E4E] font-serif text-sm font-bold text-amber-300 sm:h-11 sm:w-11">
               S
             </div>
           )}
           <div>
-            <div className="font-serif text-xl font-bold tracking-wider text-white">
+            <div className="font-serif text-lg font-bold tracking-wider text-white sm:text-xl">
               SAR<span className="text-amber-400">A</span>S
             </div>
-            <div className="text-[10px] font-medium tracking-wide text-amber-300">
+            <div className="hidden text-[10px] font-medium tracking-wide text-amber-300 sm:block">
               Buy • Sell • Share Books
             </div>
           </div>
@@ -1154,7 +1188,7 @@ export default function App() {
               setActiveOption('admin');
               setAdminPasswordError(null);
             }}
-            className="inline-flex md:hidden items-center gap-1.5 rounded-lg border border-amber-400/50 bg-purple-900/80 px-3 py-2 text-xs font-semibold text-amber-300 whitespace-nowrap shrink-0"
+            className="hidden sm:inline-flex items-center gap-1.5 rounded-lg border border-amber-400/50 bg-purple-900/80 px-2 py-2 text-xs font-semibold text-amber-300 whitespace-nowrap shrink-0"
           >
             <Lock className="h-3.5 w-3.5" />
             Admin Panel
@@ -1163,26 +1197,27 @@ export default function App() {
             <button
               type="button"
               onClick={handleSignOut}
-              className="inline-flex items-center gap-2 rounded-lg bg-amber-400 px-4 py-2 text-xs font-bold text-[#2A083B] transition-colors hover:bg-amber-300 whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-2 rounded-lg bg-amber-400 px-2.5 py-2 text-xs font-bold text-[#2A083B] transition-colors hover:bg-amber-300 whitespace-nowrap shrink-0 sm:px-4"
             >
               <LogOut className="h-3.5 w-3.5" />
-              Sign Out
+              <span className="hidden sm:inline">Sign Out</span>
             </button>
           ) : (
             <button
               type="button"
               onClick={handleGoogleAuth}
               disabled={isAuthenticating}
-              className="rounded-lg bg-amber-400 px-4 py-2 text-xs font-bold text-[#2A083B] transition-colors hover:bg-amber-300 disabled:opacity-50 whitespace-nowrap shrink-0"
+              className="rounded-lg bg-amber-400 px-2.5 py-2 text-xs font-bold text-[#2A083B] transition-colors hover:bg-amber-300 disabled:opacity-50 whitespace-nowrap shrink-0 sm:px-4"
             >
-              Continue with Google
+              <span className="hidden sm:inline">Continue with Google</span>
+              <span className="sm:hidden">Google</span>
             </button>
           )}
         </div>
       </header>
 
       {/* Main Content */}
-      <main id="top" className="mx-auto w-full max-w-7xl flex-1 px-6 py-10">
+      <main id="top" className="mx-auto w-full max-w-7xl flex-1 px-3 py-6 sm:px-6 sm:py-10">
         {!isAuthReady ? (
           <div className="flex min-h-[50vh] items-center justify-center">
             <p className="text-sm text-purple-800">Loading SARAS book archive...</p>
@@ -1194,7 +1229,7 @@ export default function App() {
           <div className="space-y-16">
             <section className="grid grid-cols-1 gap-10 lg:grid-cols-12 lg:items-stretch">
               {/* Left Column: Editorial Showcase & 3-Side Book Visual */}
-              <div className="flex flex-col justify-between space-y-6 rounded-2xl bg-gradient-to-br from-[#2E0942] via-[#451261] to-[#240634] p-7 text-white shadow-xl lg:col-span-7">
+              <div className="flex flex-col justify-between space-y-6 rounded-2xl bg-gradient-to-br from-[#2E0942] via-[#451261] to-[#240634] p-5 text-white shadow-xl sm:p-7 lg:col-span-7">
                 <div className="space-y-4">
                   <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-amber-300">
                     <span>Buy • Sell • Share Books</span>
@@ -1203,7 +1238,7 @@ export default function App() {
                     <span aria-hidden="true">·</span>
                     <span>Exact Location Delivery</span>
                   </div>
-                  <h1 className="font-serif text-4xl font-semibold tracking-tight text-white sm:text-5xl">
+                  <h1 className="font-serif text-3xl font-semibold tracking-tight text-white sm:text-4xl lg:text-5xl">
                     Photograph, catalog, and order old books from all{' '}
                     <span className="text-amber-400">three sides.</span>
                   </h1>
@@ -1252,7 +1287,7 @@ export default function App() {
               {/* Right Column: Sign Up Page & Login Page + Phone OTP Card */}
               <div
                 id="auth-form"
-                className="flex flex-col justify-between rounded-2xl border-2 border-purple-200 bg-white p-8 shadow-lg lg:col-span-5"
+                className="flex flex-col justify-between rounded-2xl border-2 border-purple-200 bg-white p-5 shadow-lg sm:p-8 lg:col-span-5"
               >
                 <div className="space-y-5">
                   {/* Interactive Segmented Switcher: Sign Up Page vs Login Page */}
@@ -1626,7 +1661,7 @@ export default function App() {
                     </p>
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     {myOrders.map((ord) => (
                       <div
                         key={ord.id}

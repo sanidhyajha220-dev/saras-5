@@ -2,12 +2,14 @@
 
 ## 1. Data Invariants & Master Source of Truth
 
-1. **Identity & Ownership Invariant**: Every `UserProfile` document at `/users/{userId}` must have `uid == userId == request.auth.uid`. Every `Book` document at `/books/{bookId}` must have `ownerId == request.auth.uid` and a corresponding existing user profile at `/users/{ownerId}`.
+1. **Identity & Ownership Invariant**: Every `UserProfile` document at `/users/{userId}` must have `uid == userId == request.auth.uid`. Every `Book` document at `/books/{bookId}` must have an immutable `ownerId` set by its creator and a corresponding existing user profile at `/users/{ownerId}`.
 2. **Verified Contributor Invariant**: All write operations (`create`, `update`, `delete`) require `request.auth != null && request.auth.token.email_verified == true`.
 3. **3-Side Photographic Completeness Invariant**: A `Book` cannot exist without all three side photographs (`frontPhoto`, `spinePhoto`, `backPhoto`), each bounded between `20` and `300,000` characters, along with `title` (`1..150` chars) and `author` (`1..120` chars).
 4. **PII Isolation Invariant**: `/users/{userId}` stores strictly non-PII public archivist metadata (`uid`, `displayName`, `createdAt`, `updatedAt`). No emails, phone numbers, or physical addresses are stored in Firestore.
 5. **Temporal Integrity & Immortal Fields Invariant**: `createdAt` and `updatedAt` must equal `request.time` on creation. On update, `createdAt`, `uid`, and `ownerId` are strictly immutable, and `updatedAt` must equal `request.time`.
 6. **Query Enforcer Invariant**: `allow list` on `/books/{bookId}` never allows blanket reads; it explicitly evaluates `resource.data.visibility == 'public' || resource.data.ownerId == request.auth.uid`.
+7. **Single-Sale Invariant**: A successful Buy Now order and the matching book transition from `public` to `sold` must commit atomically. Sold books are excluded from the marketplace catalog, and the order keeps its book details for history.
+8. **Order Access Invariant**: Buyers can list only their own orders; unfiltered order listing requires the trusted administrator identity and does not rely on an order field supplied by clients.
 
 ---
 
@@ -154,7 +156,7 @@
   }
 }
 ```
-*Expected Result*: `PERMISSION_DENIED` (`isValidBook(incoming())` wraps the entire `allow update` block and rejects `title.size() > 150`).
+*Expected Result*: `PERMISSION_DENIED` (`isValidBook(incoming(), existing().ownerId)` wraps the entire `allow update` block and rejects `title.size() > 150`).
 
 ### Payload 9: Client-Forged Future Timestamp (Temporal Integrity Violation)
 ```json
@@ -211,4 +213,4 @@
 | Collection | Identity Spoofing | State Shortcutting | Resource Poisoning | `isValid[Entity]` in Update | Value Poisoning | Audit Status |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `/users/{userId}` | Blocked (`uid == request.auth.uid && userId == request.auth.uid`) | N/A (Immutable `uid`, `createdAt`) | Blocked (`isValidId`, `displayName <= 80`) | Present at top of `allow update` | Blocked (`isValidUserProfile(incoming())`) | **PASS** |
-| `/books/{bookId}` | Blocked (`ownerId == request.auth.uid` + `exists(/users/$(ownerId))`) | Blocked (`visibility == 'public'` fixed, immutable `ownerId`, `createdAt`) | Blocked (`isValidId`, `photo <= 300000`, `title <= 150`) | Present at top of `allow update` | Blocked (`isValidBook(incoming())`) | **PASS** |
+| `/books/{bookId}` | Blocked on create (`ownerId == request.auth.uid` + `exists(/users/$(ownerId)`); updates preserve `existing().ownerId` | Blocked (`visibility == 'public'` on create, immutable `ownerId` and `createdAt`; buyer sale transition requires matching pending order) | Blocked (`isValidId`, `photo <= 300000`, `title <= 150`) | Present at top of `allow update` | Blocked (`isValidBook(incoming(), existing().ownerId)`) | **PASS** |
